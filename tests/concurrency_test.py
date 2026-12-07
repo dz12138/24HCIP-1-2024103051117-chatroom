@@ -4,8 +4,8 @@
 运行：python -m tests.concurrency_test
 """
 
+import hashlib
 import threading
-import time
 import uuid
 
 import pymysql
@@ -105,7 +105,7 @@ def test_rate_limit(realtime):
     realtime.r.delete(
         Config.LIMIT_KEY_TMPL.format(
             nickname=nickname,
-            digest=__import__("hashlib").sha1(f"{nickname}\n{content}".encode()).hexdigest()[:16],
+            digest=hashlib.sha1(f"{nickname}\n{content}".encode()).hexdigest()[:16],
         )
     )
     return passed

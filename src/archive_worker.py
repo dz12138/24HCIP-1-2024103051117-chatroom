@@ -14,6 +14,7 @@ import json
 import time
 
 import pymysql
+import redis
 
 from .config import Config
 from .services.persistence import PersistenceService
@@ -23,14 +24,12 @@ class ArchiveWorker:
     def __init__(self, config=Config, persistence=None):
         self._cfg = config
         self.persistence = persistence or PersistenceService(config)
-        # 复用持久层的 Redis 客户端配置
-        import redis
-
         self.redis = redis.Redis(
             host=config.REDIS_HOST,
             port=config.REDIS_PORT,
             db=config.REDIS_DB,
             decode_responses=True,
+            protocol=2,  # Redis 5.0 不支持 RESP3，显式使用 RESP2
             socket_connect_timeout=3,
         )
 

@@ -5,6 +5,7 @@
 """
 
 import functools
+import os
 
 import pymysql
 import redis
@@ -222,4 +223,5 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    # 需要热重载时设置环境变量 FLASK_DEBUG=1
+    app.run(host="0.0.0.0", port=5000, debug=os.getenv("FLASK_DEBUG") == "1")

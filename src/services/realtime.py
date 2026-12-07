@@ -9,6 +9,7 @@ import json
 import secrets
 import time
 
+import pymysql
 import redis
 
 # "判断 + 写入"必须原子：INCR 序号、写热窗口、裁剪、入归档队列一次完成
@@ -33,6 +34,7 @@ class RealtimeService:
             port=config.REDIS_PORT,
             db=config.REDIS_DB,
             decode_responses=True,
+            protocol=2,  # Redis 5.0 不支持 RESP3，显式使用 RESP2
             socket_connect_timeout=3,
         )
         self._push_script = self.r.register_script(_PUSH_SCRIPT)
@@ -160,7 +162,13 @@ class RealtimeService:
     def refill_hot(self, limit):
         if self._persistence is None:
             return []
-        rows = self._persistence.recent_messages(self._cfg.CACHE_MAX_MSG)
+        if not self._persistence.is_available():
+            # MySQL 不可用时降级：热窗口为空也不回源，页面展示降级提示
+            return []
+        try:
+            rows = self._persistence.recent_messages(self._cfg.CACHE_MAX_MSG)
+        except pymysql.MySQLError:
+            return []
         if not rows:
             return []
         pipe = self.r.pipeline()
