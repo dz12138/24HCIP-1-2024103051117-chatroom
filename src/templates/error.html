@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>服务暂不可用</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <h1>服务暂不可用</h1>
+    <div class="alert">{{ message }}</div>
+    <p class="hint">请检查 MySQL / Redis 服务状态后刷新页面。</p>
+  </main>
+</body>
+</html>

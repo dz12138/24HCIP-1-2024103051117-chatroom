@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · Redis + MySQL 聊天室</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <h1>Redis + MySQL 聊天室</h1>
+    <p class="subtitle">输入昵称即可进入（1-{{ max_len }} 个字符）</p>
+    {% if error %}
+    <div class="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="{{ url_for('login') }}">
+      <input name="nickname" maxlength="{{ max_len }}" autocomplete="off" autofocus
+             placeholder="请输入昵称" required>
+      <button type="submit">进入聊天室</button>
+    </form>
+    <p class="hint">相同昵称同一时间只能被一人占用；30 分钟无操作需重新登录。</p>
+  </main>
+</body>
+</html>

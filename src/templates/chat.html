@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>聊天室</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="chat-page">
+  <header class="chat-header">
+    <div class="title">Redis + MySQL 聊天室</div>
+    <div class="header-right">
+      <span class="badge">在线 <b id="online-count">{{ online_users|length }}</b></span>
+      <span class="me">{{ nickname }}</span>
+      <form method="post" action="{{ url_for('logout') }}">
+        <button class="link-btn" type="submit">退出</button>
+      </form>
+    </div>
+  </header>
+
+  {% if degraded %}
+  <div class="banner">
+    MySQL 当前不可用，已进入降级模式：消息先写入 Redis，恢复后自动归档，历史消息暂时无法查看。
+  </div>
+  {% endif %}
+
+  <main class="chat-main">
+    <section class="messages-panel">
+      <button id="load-older" class="older-btn" type="button">加载更早消息</button>
+      <div id="messages" class="messages">
+        {% for m in messages %}
+        <div class="msg" data-msg-id="{{ m.msg_id }}">
+          <div class="msg-meta">
+            <span class="nick">{{ m.nickname }}</span>
+            <span class="time">{{ m.send_time[11:19] }}</span>
+          </div>
+          <div class="msg-content">{{ m.content }}</div>
+        </div>
+        {% else %}
+        <div class="empty">还没有消息，来发第一条吧。</div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <aside class="online-panel">
+      <h3>在线用户 <span id="online-count-side">{{ online_users|length }}</span></h3>
+      <ul id="online-list">
+        {% for u in online_users %}<li>{{ u }}</li>{% endfor %}
+      </ul>
+      <p class="hint">10 分钟无活动自动离线</p>
+    </aside>
+  </main>
+
+  <footer class="composer">
+    <div id="toast" class="toast" hidden></div>
+    <form id="send-form">
+      <textarea id="content" maxlength="{{ msg_max_len }}" rows="2"
+                placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+      <div class="composer-actions">
+        <span id="char-count" class="hint">0/{{ msg_max_len }}</span>
+        <button type="submit">发送</button>
+      </div>
+    </form>
+  </footer>
+
+  <script src="{{ url_for('static', filename='chat.js') }}"></script>
+</body>
+</html>
