@@ -15,6 +15,8 @@
 - **持久服务层**：MySQL 负责账号、消息归档（幂等键唯一）、审计、历史分页（主键游标）。
 - **归档机制**：独立 worker 以 `BRPOPLPUSH` 可靠消费归档队列，`INSERT IGNORE` 幂等落库。
 
+![系统架构图](docs/architecture.png)
+
 详细说明见 `docs/architecture.md`。代码逐文件讲解与答辩常见问题见 `docs/code-guide.md`。
 
 ## 数据架构

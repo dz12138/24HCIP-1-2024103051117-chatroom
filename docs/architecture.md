@@ -24,6 +24,10 @@ flowchart LR
     Reconcile --> MySQL
 ```
 
+架构图（PNG 版本，可直接用于报告与演示）：
+
+![系统架构图](architecture.png)
+
 ## 3. 分层职责
 
 | 层/组件 | 职责 | 禁止事项 |
