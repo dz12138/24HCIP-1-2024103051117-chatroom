@@ -124,7 +124,7 @@ class PersistenceService:
                 self._MSG_FIELDS + "ORDER BY id DESC LIMIT %s",
                 (limit,),
             )
-            rows = cur.fetchall()
+            rows = list(cur.fetchall())
         rows.reverse()
         return rows
 
@@ -135,7 +135,7 @@ class PersistenceService:
                 self._MSG_FIELDS + "WHERE id < %s ORDER BY id DESC LIMIT %s",
                 (before_id, limit + 1),
             )
-            rows = cur.fetchall()
+            rows = list(cur.fetchall())
         has_more = len(rows) > limit
         rows = rows[:limit]
         rows.reverse()

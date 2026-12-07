@@ -33,7 +33,7 @@ def count_account_rows(nickname):
         conn.close()
 
 
-def cleanup(nickname, limit_key=None):
+def cleanup(nickname, realtime, limit_key=None):
     realtime.r.srem(Config.NICKNAME_SET_KEY, nickname)
     if limit_key:
         realtime.r.delete(limit_key)
@@ -76,7 +76,7 @@ def test_nickname_unique(realtime, persistence):
     rows = count_account_rows(nickname)
     passed = len(successes) == 1 and rows == 1
     print(f"[昵称并发] 10 并发抢占，成功 {len(successes)} 次，账号表 {rows} 行 -> {'PASS' if passed else 'FAIL'}")
-    cleanup(nickname)
+    cleanup(nickname, realtime)
     return passed
 
 

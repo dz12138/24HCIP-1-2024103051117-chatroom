@@ -89,22 +89,16 @@ class ArchiveWorker:
             if item is not None:
                 batch.append(item)
 
-            if len(batch) >= self._cfg.ARCHIVE_BATCH:
+            # 队列为空时立即刷盘，缩短落地时延（N3）
+            queue_empty = item is None or self.redis.llen(self._cfg.ARCHIVE_QUEUE_KEY) == 0
+            if batch and (len(batch) >= self._cfg.ARCHIVE_BATCH or queue_empty):
                 if not self._flush(batch):
                     time.sleep(5)
                 batch = []
 
-            if item is None and batch:
-                if not self._flush(batch):
-                    time.sleep(5)
-                batch = []
-
-            if once and item is None and not batch:
+            if once and item is None:
                 # 队列已空，排空后退出
                 break
-
-            if not once and self.redis.llen(self._cfg.ARCHIVE_QUEUE_KEY) == 0:
-                time.sleep(0.5)
 
 
 def main():
