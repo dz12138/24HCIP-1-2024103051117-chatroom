@@ -1,15 +1,25 @@
 <!DOCTYPE html>
+<!-- 错误提示页：当 MySQL / Redis 等依赖服务不可用时，由后端渲染这个页面告诉用户先别急 -->
 <html lang="zh-CN">
 <head>
+  <!-- 统一使用 UTF-8 编码，避免中文显示成乱码 -->
   <meta charset="utf-8">
+  <!-- 移动端 / 窄窗口适配：让页面宽度跟随设备实际宽度，不乱缩放 -->
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- 浏览器标签页上显示的标题 -->
   <title>服务暂不可用</title>
+  <!-- 引入公共样式表；url_for('static', ...) 是 Flask 的写法，会生成 /static/style.css 地址 -->
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+<!-- 复用登录页的样式：login-page 会把卡片居中显示 -->
 <body class="login-page">
+  <!-- 页面中间的提示卡片 -->
   <main class="login-card">
+    <!-- 大标题说明当前状况 -->
     <h1>服务暂不可用</h1>
+    <!-- 具体错误信息，message 由后端传进来（例如连不上 MySQL 的说明） -->
     <div class="alert">{{ message }}</div>
+    <!-- 给用户的处理建议：检查服务状态后刷新页面 -->
     <p class="hint">请检查 MySQL / Redis 服务状态后刷新页面。</p>
   </main>
 </body>

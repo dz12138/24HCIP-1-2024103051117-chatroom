@@ -1,68 +1,108 @@
 <!DOCTYPE html>
+<!-- 聊天室主页面：由 Flask 的 chat 视图用 Jinja2 渲染。
+     首屏消息是服务端直接渲染好的，chat.js 只负责后续的增量更新（轮询、发送、翻历史、心跳）。 -->
 <html lang="zh-CN">
 <head>
+  <!-- 统一使用 UTF-8 编码，避免中文显示成乱码 -->
   <meta charset="utf-8">
+  <!-- 移动端 / 窄窗口适配：让页面宽度跟随设备实际宽度，不乱缩放 -->
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- 浏览器标签页上显示的标题 -->
   <title>聊天室</title>
+  <!-- 引入公共样式表；url_for('static', ...) 是 Flask 的写法，会自动生成 /static/style.css 地址 -->
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+<!-- chat-page 类决定聊天页的整体布局：上面标题栏、中间消息区、底部输入区 -->
 <body class="chat-page">
+  <!-- ===== 顶部标题栏：网站名、在线人数、当前昵称、退出按钮 ===== -->
   <header class="chat-header">
+    <!-- 左边的产品名 -->
     <div class="title">Redis + MySQL 聊天室</div>
+    <!-- 右边一组：在线人数 + 我的昵称 + 退出 -->
     <div class="header-right">
+      <!-- 在线人数：online_users 的个数由后端算好后用 Jinja2 渲染出来（模板变量，别改动它） -->
       <span class="badge">在线 <b id="online-count">{{ online_users|length }}</b></span>
+      <!-- 当前登录用户的昵称，由后端的 nickname 变量渲染进来 -->
       <span class="me">{{ nickname }}</span>
+      <!-- 退出登录：POST 到 /logout，由后端清掉 session 再跳回登录页 -->
       <form method="post" action="{{ url_for('logout') }}">
+        <!-- 提交按钮，样式 class 是 link-btn，看起来像普通文字链接 -->
         <button class="link-btn" type="submit">退出</button>
       </form>
     </div>
   </header>
 
+  <!-- ===== 降级提示横幅：只有后端把 degraded 设为 True（MySQL 挂了）时才会出现 ===== -->
   {% if degraded %}
   <div class="banner">
     MySQL 当前不可用，已进入降级模式：消息先写入 Redis，恢复后自动归档，历史消息暂时无法查看。
   </div>
   {% endif %}
 
+  <!-- ===== 主体区：左边是消息列表，右边是在线用户面板 ===== -->
   <main class="chat-main">
+    <!-- 左侧：消息列表 -->
     <section class="messages-panel">
+      <!-- 翻历史按钮：点一下会请求 /api/messages/history?before_id=... 往回翻一页，逻辑在 chat.js 里 -->
       <button id="load-older" class="older-btn" type="button">加载更早消息</button>
+      <!-- 消息容器：chat.js 就是通过 id="messages" 找到它，新消息都追加到这个 div 末尾 -->
       <div id="messages" class="messages">
+        <!-- 首屏消息来自服务端渲染：messages 是后端从 Redis / MySQL 查出来的消息列表 -->
         {% for m in messages %}
+        <!-- 每条消息一个气泡；data-msg-id 存消息唯一 id，JS 靠它去重（同一个 id 不会显示两遍） -->
         <div class="msg" data-msg-id="{{ m.msg_id }}">
+          <!-- 消息头部：昵称 + 时间 -->
           <div class="msg-meta">
+            <!-- 发消息的人昵称 -->
             <span class="nick">{{ m.nickname }}</span>
+            <!-- send_time 形如 "2026-12-07 10:20:30"，[11:19] 截出 "10:20:30" 这一段只显示时分秒 -->
             <span class="time">{{ m.send_time[11:19] }}</span>
           </div>
+          <!-- 消息正文 -->
           <div class="msg-content">{{ m.content }}</div>
         </div>
         {% else %}
+        <!-- for 循环一次都没执行（一条消息都没有）时才显示这句占位；有消息后 JS 会把它删掉 -->
         <div class="empty">还没有消息，来发第一条吧。</div>
         {% endfor %}
       </div>
     </section>
 
+    <!-- 右侧：在线用户面板 -->
     <aside class="online-panel">
+      <!-- 标题 + 在线人数（同样来自 online_users 的长度，由后端渲染） -->
       <h3>在线用户 <span id="online-count-side">{{ online_users|length }}</span></h3>
+      <!-- 在线用户列表：JS 每次轮询回来会用最新名单重建这个列表 -->
       <ul id="online-list">
+        <!-- 后端把每个在线用户渲染成一个 <li>，页面上先显示一份 -->
         {% for u in online_users %}<li>{{ u }}</li>{% endfor %}
       </ul>
+      <!-- 说明文字：服务端判断离线的时间界限是 10 分钟没有心跳 -->
       <p class="hint">10 分钟无活动自动离线</p>
     </aside>
   </main>
 
+  <!-- ===== 底部输入区：提示气泡 + 输入框 + 字数统计 + 发送按钮 ===== -->
   <footer class="composer">
+    <!-- toast 小提示：默认 hidden 隐藏，发送失败 / 被限流时由 JS 显示，3 秒后自动消失 -->
     <div id="toast" class="toast" hidden></div>
+    <!-- 发送表单：提交事件被 chat.js 接管，用 fetch 异步发送，所以页面不会刷新 -->
     <form id="send-form">
+      <!-- 输入框：maxlength 由后端传的 msg_max_len 决定，和服务器端校验保持一致；
+           placeholder 提示用户：Enter 发送、Shift+Enter 换行 -->
       <textarea id="content" maxlength="{{ msg_max_len }}" rows="2"
                 placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+      <!-- 输入框下方的一行：字数统计 + 发送按钮 -->
       <div class="composer-actions">
+        <!-- 字数统计：初始是 0/最大长度，用户打字时由 JS 实时更新 -->
         <span id="char-count" class="hint">0/{{ msg_max_len }}</span>
+        <!-- 发送按钮，点它或按 Enter 都会提交表单 -->
         <button type="submit">发送</button>
       </div>
     </form>
   </footer>
 
+  <!-- 引入聊天页脚本：轮询、发送、翻历史、心跳这些交互都在 chat.js 里 -->
   <script src="{{ url_for('static', filename='chat.js') }}"></script>
 </body>
 </html>

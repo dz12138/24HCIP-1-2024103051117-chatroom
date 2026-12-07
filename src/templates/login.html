@@ -1,23 +1,38 @@
 <!DOCTYPE html>
+<!-- 登录页：用户只要输入一个昵称就能进入聊天室，由 Flask 的 login 视图渲染 -->
 <html lang="zh-CN">
 <head>
+  <!-- 统一使用 UTF-8 编码，避免中文显示成乱码 -->
   <meta charset="utf-8">
+  <!-- 移动端 / 窄窗口适配：让页面宽度跟随设备实际宽度，不乱缩放 -->
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- 浏览器标签页上显示的标题 -->
   <title>登录 · Redis + MySQL 聊天室</title>
+  <!-- 引入公共样式表；url_for('static', ...) 是 Flask 的写法，会生成 /static/style.css 地址 -->
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+<!-- login-page 类让页面背景和登录卡片居中排版 -->
 <body class="login-page">
+  <!-- 页面正中间的那张登录卡片 -->
   <main class="login-card">
+    <!-- 站点名称 -->
     <h1>Redis + MySQL 聊天室</h1>
+    <!-- 副标题：说明昵称长度限制，max_len 是后端传过来的最大长度 -->
     <p class="subtitle">输入昵称即可进入（1-{{ max_len }} 个字符）</p>
+    <!-- 错误提示：只有后端返回了 error（例如昵称已被占用）时这一块才会出现 -->
     {% if error %}
     <div class="alert">{{ error }}</div>
     {% endif %}
+    <!-- 登录表单：POST 到 /login，由后端校验昵称并写进 session -->
     <form method="post" action="{{ url_for('login') }}">
+      <!-- 昵称输入框：maxlength 限制长度、required 要求必填、autofocus 打开页面自动对焦，
+           这些只是浏览器端的第一道检查，后端还会再校验一次 -->
       <input name="nickname" maxlength="{{ max_len }}" autocomplete="off" autofocus
              placeholder="请输入昵称" required>
+      <!-- 提交按钮：点它就把昵称提交给后端 -->
       <button type="submit">进入聊天室</button>
     </form>
+    <!-- 规则说明：同一昵称同一时间只能一人在线；30 分钟没操作 session 过期需要重新登录 -->
     <p class="hint">相同昵称同一时间只能被一人占用；30 分钟无操作需重新登录。</p>
   </main>
 </body>
