@@ -1,6 +1,20 @@
 """Flask 应用入口（视图层）。
 
-视图层只做参数校验、Cookie 读写与渲染，所有存储操作都经由服务层完成。
+这个文件只做三件事：
+1. 接收 HTTP 请求，校验参数（昵称长度、消息长度、before_id 类型）；
+2. 读写 Cookie 里的会话令牌（真正的登录态存在 Redis 中）；
+3. 调用服务层并把结果渲染成 HTML 或 JSON。
+
+视图层刻意不出现 redis / pymysql 的读写代码，这是指导书 A1 约束：
+所有存储访问都必须经过 services 目录下的两个服务类，方便分层讲解与测试。
+
+一次"发送消息"的完整调用链：
+浏览器 POST /api/send
+  -> app.api_send()                 本文件：校验登录、长度
+  -> RealtimeService.check_rate_limit()   Redis：SET NX EX 120 原子限流
+  -> RealtimeService.send_message()        Redis：Lua 脚本原子写入
+  -> 返回 JSON，等待归档 worker 异步落 MySQL
+
 启动：python -m src.app
 """
 
@@ -35,9 +49,20 @@ def create_app(config=Config):
     app.extensions["realtime"] = realtime
 
     def current_nickname():
+        """从 Cookie 取出令牌，再到 Redis 查对应昵称。
+
+        Redis 中的 key 是 chat:session:{token}，value 是昵称，30 分钟滑动过期。
+        查不到（过期/被删）就返回 None，表示未登录。
+        """
         return realtime.get_session(request.cookies.get("chat_token"))
 
     def login_required(view):
+        """登录校验装饰器：页面接口跳转登录页，JSON 接口返回 401。
+
+        使用 g.nickname 暂存当前用户，视图函数里直接读 g.nickname 即可，
+        避免每个接口都重复解析 Cookie。
+        """
+
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
             nickname = current_nickname()
@@ -74,7 +99,11 @@ def create_app(config=Config):
                 ),
                 400,
             )
-        # SADD 原子占位：并发登录同一昵称只有 1 个请求能成功
+        # 关键点：用 Redis SADD 做"判断 + 写入"的原子操作。
+        # SADD 返回 1 表示这个昵称刚才不存在、由当前请求抢到；
+        # 返回 0 表示已被别人占用。并发 10 个请求同时登录同一昵称，
+        # Redis 单线程执行命令，只会有一个请求拿到 1，其余全部失败，
+        # 从根源上避免了"先查再写"的竞态条件。
         if not realtime.claim_nickname(nickname):
             return (
                 render_template(
@@ -85,6 +114,9 @@ def create_app(config=Config):
                 409,
             )
 
+        # 昵称抢占成功后，再落 MySQL 账号表与审计表。
+        # 就算 MySQL 挂了也不影响进入聊天室（降级放行），只是这几条
+        # 账号/审计数据要等 MySQL 恢复后补写，页面会显示降级横幅。
         try:
             persistence.ensure_account(nickname)
             persistence.write_audit(nickname, "login", request.remote_addr or "")
@@ -146,6 +178,10 @@ def create_app(config=Config):
         if len(content) > config.MSG_MAX_LEN:
             return jsonify({"error": f"单条消息不能超过 {config.MSG_MAX_LEN} 字"}), 400
 
+        # 限流：同一个昵称 120 秒内发送相同内容会被拒绝。
+        # 内部用 SET key 1 NX EX 120，把"判断是否重复"和"写入标记"
+        # 合并成一条 Redis 命令，避免并发下两个请求同时通过判断。
+        # 返回 None 表示放行；返回整数表示还要等待的秒数。
         remaining = realtime.check_rate_limit(g.nickname, content)
         if remaining is not None:
             return (
@@ -158,6 +194,9 @@ def create_app(config=Config):
                 429,
             )
 
+        # 发送消息只写 Redis，不直接写 MySQL：
+        # Lua 脚本会一次性完成 序号+1、写热消息列表、裁剪 200 条、加入归档队列，
+        # 全部成功才返回，保证 Redis 内部数据一致。MySQL 由 worker 异步落库。
         realtime.heartbeat(g.nickname)
         message = realtime.send_message(g.nickname, content)
         return jsonify({"ok": True, "message": message})

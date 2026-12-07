@@ -1,3 +1,13 @@
+/**
+ * 聊天页前端逻辑（原生 JS，无框架）。
+ *
+ * 页面数据从哪来：
+ * - 首屏 20 条由 Flask 模板 chat.html 直接渲染，JS 启动时把它们记进 rendered 集合；
+ * - 之后每 3 秒请求 /api/messages/recent，只追加 rendered 里没有的新消息（按 msg_id 去重）；
+ * - 点"加载更早消息"请求 /api/messages/history?before_id=xxx，把旧消息插到最前面；
+ * - 每 60 秒 POST /api/heartbeat 维持在线状态（10 分钟无心跳会被判定离线）；
+ * - 发送用 fetch POST /api/send，失败时用 toast 显示错误（例如 429 限流提示）。
+ */
 (function () {
   "use strict";
 

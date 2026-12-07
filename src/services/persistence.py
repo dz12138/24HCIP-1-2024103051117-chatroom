@@ -2,6 +2,16 @@
 
 职责：账号落库、消息归档（幂等）、登录审计、历史消息游标分页。
 约束：本层不参与毫秒级限流判定，视图层不直接调用本层。
+
+对应三张表（建表语句见 sql/init.sql）：
+- account    账号表，nickname 唯一索引是昵称唯一性的"最终裁决"；
+- message    消息表，msg_id 唯一索引保证重复归档被丢弃；
+             id 自增主键用于历史分页游标；idx_nickname_seq 是复合索引；
+- audit_log  审计表，记录登录/登出、来源 IP、时间。
+
+为什么历史分页用"主键游标"而不是 LIMIT offset？
+offset 越大越慢（要扫描并丢弃前面所有行）且并发插入会导致"重复/遗漏"。
+游标分页每次查询 WHERE id < 上一页最小 id，永远走主键索引，速度快且稳定。
 """
 
 import time
@@ -36,6 +46,11 @@ class PersistenceService:
 
     @contextmanager
     def _cursor(self):
+        """连接与事务的上下文管理器：正常结束提交，出异常回滚，最后关闭连接。
+
+        每次操作新建连接、用完关闭，写法简单，适合课设/小规模项目。
+        生产环境通常换成连接池。
+        """
         conn = self._connect()
         try:
             with conn.cursor() as cur:
@@ -86,7 +101,11 @@ class PersistenceService:
     # 消息归档
     # ------------------------------------------------------------------
     def archive_messages(self, messages):
-        """批量幂等归档，返回实际新插入条数（重复 msg_id 被唯一索引丢弃）。"""
+        """批量幂等归档，返回实际新插入条数（重复 msg_id 被唯一索引丢弃）。
+
+        INSERT IGNORE 的含义：撞上 uk_msg_id 唯一索引时不报错、直接跳过。
+        这样 worker 重试、进程重启后重复消费同一批消息，结果都不会变。
+        """
         if not messages:
             return 0
         rows = [
@@ -129,7 +148,11 @@ class PersistenceService:
         return rows
 
     def get_history(self, before_id, limit):
-        """游标分页：查询 id < before_id 的最近 limit 条，升序返回。"""
+        """游标分页：查询 id < before_id 的最近 limit 条，升序返回。
+
+        多查 1 条（limit+1）用来判断后面还有没有更早的数据，
+        返回 has_more，前端据此决定按钮是否还能点。
+        """
         with self._cursor() as cur:
             cur.execute(
                 self._MSG_FIELDS + "WHERE id < %s ORDER BY id DESC LIMIT %s",

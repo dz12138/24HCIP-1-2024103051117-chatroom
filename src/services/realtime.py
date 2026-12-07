@@ -2,6 +2,21 @@
 
 职责：昵称原子占位、会话令牌、热消息窗口、刷屏限流、在线状态与心跳。
 约束：本层不做历史分页；Redis 是可从 MySQL 重建的加速层，不是唯一数据源。
+
+用到的 Redis 结构（统一前缀 chat:，详见 docs/storage-schema.md）：
+- Set    chat:nicknames          昵称占位，SADD 原子去重
+- String chat:session:{token}    会话令牌 -> 昵称，30 分钟滑动过期
+- List   chat:hot                最近消息，RPUSH 写入 + LTRIM 只留 200 条
+- Set    chat:online             在线昵称集合
+- Hash   chat:activity           昵称 -> 最近活跃时间戳（秒）
+- String chat:limit:{nick}:{hash} 刷屏限流标记，SET NX EX 120
+- String chat:seq:{nickname}     该昵称的消息序号，INCR 自增
+- List   chat:archive:queue      待归档消息队列（由 worker 消费）
+- List   chat:archive:processing 处理中消息（防止进程被杀丢消息）
+
+面试/答辩常问：为什么用 Redis 做这些？
+答：这些数据要么要求毫秒级读写（热消息、在线状态），要么必须原子
+（昵称占位、限流标记）。Redis 单线程执行命令，天然没有并发竞态。
 """
 
 import hashlib
@@ -12,14 +27,25 @@ import time
 import pymysql
 import redis
 
-# "判断 + 写入"必须原子：INCR 序号、写热窗口、裁剪、入归档队列一次完成
+# 发消息的 Lua 脚本：一次 EVAL 完成 4 件事，保证 Redis 内部数据一致。
+# 如果拆成多条命令，可能出现"序号已加但消息没写进去"的中间状态。
+#
+# KEYS[1] = chat:archive:queue  待归档队列
+# KEYS[2] = chat:hot            热消息列表
+# KEYS[3] = chat:seq:{nickname} 昵称序号计数器
+# ARGV[1] = 消息 JSON 字符串（还不含 seq 字段）
+# ARGV[2] = 热窗口上限 200
 _PUSH_SCRIPT = """
+-- 1. 序号自增：每个昵称的消息从 1 开始递增
 local seq = redis.call('INCR', KEYS[3])
+-- 2. 把 seq 补进消息 JSON
 local msg = cjson.decode(ARGV[1])
 msg['seq'] = seq
 local payload = cjson.encode(msg)
+-- 3. 追加到热消息列表尾部，并裁剪成只保留最近 200 条
 redis.call('RPUSH', KEYS[2], payload)
 redis.call('LTRIM', KEYS[2], -tonumber(ARGV[2]), -1)
+-- 4. 同时放进归档队列，worker 之后会把它写进 MySQL
 redis.call('LPUSH', KEYS[1], payload)
 return seq
 """
@@ -46,6 +72,11 @@ class RealtimeService:
     # 昵称占位（SADD 原子去重）
     # ------------------------------------------------------------------
     def claim_nickname(self, nickname):
+        """抢占昵称：SADD 返回 1 表示抢到，返回 0 表示已被占用。
+
+        不要写成"先 sismember 再 sadd"：两条命令之间可能被其他请求插入，
+        导致两个人都判断"没人用"然后都写入。SADD 本身就是原子操作。
+        """
         return self.r.sadd(self._cfg.NICKNAME_SET_KEY, nickname) == 1
 
     def is_nickname_taken(self, nickname):
@@ -58,6 +89,7 @@ class RealtimeService:
         return self._cfg.SESSION_KEY_TMPL.format(token=token)
 
     def create_session(self, nickname):
+        """登录成功后签发随机会话令牌，令牌 -> 昵称 存 Redis 并设置 30 分钟过期。"""
         token = secrets.token_hex(16)
         self.r.set(
             self._session_key(token),
@@ -67,6 +99,7 @@ class RealtimeService:
         return token
 
     def get_session(self, token):
+        """校验会话：查得到就顺手续期 30 分钟（滑动过期）。"""
         if not token:
             return None
         key = self._session_key(token)

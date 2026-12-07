@@ -1,9 +1,16 @@
 """归档 worker：把 Redis 归档队列中的消息批量、幂等地写入 MySQL。
 
-可靠性：
-- 用 BRPOPLPUSH(queue -> processing) 取消息，处理成功后才从 processing 删除；
-- worker 启动时先把 processing 中的残留消息退回 queue，避免进程被杀导致消息卡死；
-- 归档使用 INSERT IGNORE，msg_id 唯一索引保证重复投递被丢弃（幂等）。
+它在整个架构里的位置：
+Flask 发消息只写 Redis（快），worker 在后台把 Redis 里的新消息搬到 MySQL（久）。
+这就是"写后异步落库 Write-Behind"，发送接口的延迟不受 MySQL 影响。
+
+可靠性设计（答辩重点）：
+- 用 BRPOPLPUSH(queue -> processing) 取消息：消息不是直接删除，而是
+  先转移到 processing 列表，处理成功后才从 processing 删除；
+- 如果 worker 进程被强杀，消息还留在 processing 里，下次启动会先把它
+  退回 queue，因此不会丢；
+- 如果 MySQL 挂了，整批消息退回 queue，5 秒后重试；
+- MySQL 用 INSERT IGNORE + msg_id 唯一索引，重复投递会被丢弃（幂等）。
 
 启动：python -m src.archive_worker
 单轮排空后退出（用于测试）：python -m src.archive_worker --once
